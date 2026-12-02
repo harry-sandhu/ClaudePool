@@ -4,6 +4,7 @@
 Add accounts with + Add Account, pick one, and click Use in VS Code
 to switch the Claude Code extension over to it.
 """
+import shutil
 import subprocess
 import sys
 import webbrowser
@@ -240,7 +241,7 @@ class ClaudepoolGUI(tk.Tk):
             bg=BG, fg=TEXT_DIM, font=font(10),
         ).pack(anchor="w")
 
-        star = Button(header, "★  Star on GitHub", lambda: webbrowser.open(REPO_URL))
+        star = Button(header, "★  Star on GitHub", self.open_repo)
         star.pack(side="right", anchor="e")
 
     def _build_toolbar(self):
@@ -285,6 +286,33 @@ class ClaudepoolGUI(tk.Tk):
 
     def set_status(self, text):
         self.status_var.set(text)
+
+    def open_repo(self):
+        opened = False
+        try:
+            opened = webbrowser.open(REPO_URL, new=2)
+        except Exception:
+            opened = False
+
+        if not opened:
+            for opener in ("xdg-open", "open", "sensible-browser"):
+                if shutil.which(opener):
+                    try:
+                        subprocess.Popen([opener, REPO_URL])
+                        opened = True
+                        break
+                    except Exception:
+                        continue
+
+        if opened:
+            self.set_status(f"Opened {REPO_URL} in your browser (check for a new tab/window).")
+        else:
+            self.set_status("Could not open a browser automatically.")
+            show_message(
+                self, "Couldn't open a browser",
+                "No browser could be launched automatically from here.\n\n"
+                f"Copy this link into your browser:\n{REPO_URL}",
+            )
 
     def refresh(self):
         self.tree.delete(*self.tree.get_children())
