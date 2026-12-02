@@ -191,6 +191,7 @@ class ClaudepoolGUI(tk.Tk):
         self._build_statusbar()
 
         self.refresh()
+        self.after(400, self.offer_detected_accounts)
 
     # ---- look & feel -------------------------------------------------
 
@@ -253,6 +254,7 @@ class ClaudepoolGUI(tk.Tk):
         Button(bar, "Use in VS Code", self.use_selected).pack(side="left", padx=(8, 0))
         Button(bar, "Remove", self.remove_selected, danger=True).pack(side="left", padx=(8, 0))
         Button(bar, "Refresh", self.refresh).pack(side="right")
+        Button(bar, "Detect Accounts", self.detect_accounts).pack(side="right", padx=(0, 8))
 
     def _build_table(self):
         wrap = Card(self)
@@ -331,6 +333,32 @@ class ClaudepoolGUI(tk.Tk):
                 usage_str = " ".join(bits)
             self.tree.insert("", "end", iid=name, values=(name, status, usage_str, d), tags=(tag,))
         self.set_status(f"{len(self.tree.get_children())} account(s) loaded")
+
+    def offer_detected_accounts(self):
+        """Runs once on launch; silent if nothing is found."""
+        candidates = core.detect_unregistered_accounts()
+        if candidates:
+            self._prompt_import(candidates)
+
+    def detect_accounts(self):
+        """Manual re-check via the toolbar button; always reports something."""
+        candidates = core.detect_unregistered_accounts()
+        if not candidates:
+            show_message(self, "Detect Accounts", "No unregistered Claude accounts found.")
+            return
+        self._prompt_import(candidates)
+
+    def _prompt_import(self, candidates):
+        for path in candidates:
+            if ask_yesno(
+                self, "Existing account found",
+                f"Found an existing Claude account at:\n{path}\n\n"
+                "Import it as a claudepool profile? (nothing is moved or "
+                "modified — it's just registered.)",
+            ):
+                config_dir, name = core.import_account(path)
+                self.set_status(f"Imported '{name}' -> {config_dir}")
+        self.refresh()
 
     def selected_name(self):
         sel = self.tree.selection()

@@ -39,6 +39,27 @@ def cmd_remove(args):
     print(f"Removed profile '{args.name}' (its config directory was left on disk).")
 
 
+def cmd_detect(args):
+    candidates = core.detect_unregistered_accounts()
+    if not candidates:
+        print("No unregistered Claude accounts found.")
+        return
+
+    if not args.import_all:
+        print("Found existing Claude account(s) not registered with claudepool:")
+        for d in candidates:
+            print(f"  {d}")
+        print("\nRun 'claudepool detect --import' to register all of them, or")
+        print("'claudepool add <name> --dir <path>' to register one by hand.")
+        return
+
+    for d in candidates:
+        config_dir, name = core.import_account(d)
+        print(f"Imported '{name}' -> {config_dir} (registered as-is; "
+              f"conversations stay private to it until you run "
+              f"'claudepool share {name}' or 'share-project')")
+
+
 def cmd_list(args):
     profiles = core.list_profiles()
     if not profiles:
@@ -186,6 +207,14 @@ def build_parser():
     r = sub.add_parser("remove", help="forget a profile (leaves its files on disk)")
     r.add_argument("name")
     r.set_defaults(func=cmd_remove)
+
+    de = sub.add_parser(
+        "detect",
+        help="find existing Claude accounts (~/.claude, ~/.claude-*) not yet registered",
+    )
+    de.add_argument("--import", dest="import_all", action="store_true",
+                     help="register all of them as profiles")
+    de.set_defaults(func=cmd_detect)
 
     l = sub.add_parser("list", help="list registered profiles")
     l.set_defaults(func=cmd_list)

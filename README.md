@@ -79,6 +79,29 @@ After `claudepool use`, reload VS Code ("Developer: Reload Window") for
 the change to take effect. Pass `--reload` to attempt this automatically
 (best-effort; see Limitations).
 
+## Finding accounts you already have
+
+If you already log in to Claude Code without claudepool — the default
+`~/.claude`, or a second account you've pointed at `~/.claude-work` or
+similar via `CLAUDE_CONFIG_DIR` — claudepool won't know about it until you
+register it. To avoid losing track of it once you start adding profiles:
+
+```bash
+claudepool detect           # read-only: lists any ~/.claude / ~/.claude-*
+                             # dir with real credentials that isn't registered
+claudepool detect --import  # registers all of them, auto-naming each
+                             # (~/.claude -> "default", ~/.claude-work -> "work")
+```
+
+Importing only registers the directory as a profile — it never moves,
+modifies, or shares anything, and (unlike `add`) does **not** turn on
+projects/ sharing by default, since an imported account already has its
+own real history you didn't ask to merge with anything else. Run
+`claudepool share <name>` or `share-project` afterwards if you do want
+that. The GUI does the same check once on launch and offers to import
+anything it finds (or re-check any time via the **Detect Accounts**
+toolbar button), with a yes/no prompt per account.
+
 ## Sharing config across profiles
 
 `CLAUDE.md`, `skills/`, and `plugins/` stay private to each profile by

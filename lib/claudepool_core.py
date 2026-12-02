@@ -110,6 +110,86 @@ def remove_profile(name):
     save_store(store)
 
 
+def detect_unregistered_accounts():
+    """Finds real Claude config directories on this machine that aren't
+    registered as claudepool profiles yet: the default ~/.claude, and any
+    ~/.claude-* sibling that looks like an actual account (has
+    .credentials.json or .claude.json), skipping claudepool's own
+    ~/.claudepool/profiles/* directories.
+    """
+    store = load_store()
+    registered = set()
+    for info in store["profiles"].values():
+        try:
+            registered.add(str(Path(info["dir"]).resolve()))
+        except OSError:
+            pass
+
+    managed_root = None
+    if PROFILES_DIR.exists():
+        managed_root = str(PROFILES_DIR.resolve())
+
+    home = Path.home()
+    seen = set()
+    candidates = []
+
+    def consider(d: Path):
+        if not d.is_dir() or d.is_symlink():
+            return
+        try:
+            resolved = str(d.resolve())
+        except OSError:
+            return
+        if resolved in seen or resolved in registered:
+            return
+        if managed_root and resolved.startswith(managed_root):
+            return
+        if not ((d / CRED_FILENAME).is_file() or (d / ".claude.json").is_file()):
+            return
+        seen.add(resolved)
+        candidates.append(d)
+
+    consider(home / ".claude")
+    for entry in sorted(home.glob(".claude-*")):
+        consider(entry)
+
+    return candidates
+
+
+def suggest_profile_name(path: Path, existing_names):
+    name = path.name
+    if name == ".claude":
+        base = "default"
+    else:
+        base = name.lstrip(".").replace("claude-", "", 1)
+        if base in ("", "claude"):
+            base = "imported"
+    candidate = base
+    i = 2
+    while candidate in existing_names:
+        candidate = f"{base}{i}"
+        i += 1
+    return candidate
+
+
+def import_account(path, name=None):
+    """Registers an existing Claude config directory as a profile,
+    auto-naming it if `name` isn't given. Returns (config_dir, name).
+
+    Unlike `add_profile`'s own default, this never turns on projects/
+    sharing: an imported account already has its own real conversation
+    history, and enabling sharing would move that directory aside as a
+    backup and replace it with a symlink. Importing should only ever
+    register what's already there, never touch it. Use `claudepool share`
+    /`share-project` afterwards if sharing is actually wanted.
+    """
+    store = load_store()
+    if not name:
+        name = suggest_profile_name(Path(path), set(store["profiles"].keys()))
+    config_dir = add_profile(name, explicit_dir=str(path), share_projects=False)
+    return config_dir, name
+
+
 def get_profile_dir(name):
     store = load_store()
     info = store["profiles"].get(name)
