@@ -96,9 +96,32 @@ after that gets its own copy moved aside as `<item>.pre-share-backup`
 (never deleted) and replaced with a symlink to the shared copy. Credentials
 (`.credentials.json`) are never shared — only what you ask for, via `--items`.
 
-`--items` also accepts `projects` (Claude Code's session/transcript
-directory), not shared by default: `claudepool share work --items
-projects`. See "Auto-failover" below for why you'd want that.
+## Sharing one project's conversation (not all of them)
+
+`--items projects` would share Claude Code's *entire* session directory —
+every project, visible to every profile. Usually you don't want that:
+you want *this* project's conversation kept in sync across accounts,
+without also exposing every other project you've ever worked on.
+
+```bash
+claudepool share-project work
+claudepool share-project personal
+```
+
+Run from inside the project (or pass a path). It shares only that one
+project's transcript folder — identified the same way Claude Code names
+it (`/home/you/projects/foo` → `-home-you-projects-foo`) — between
+whichever profiles you run it for. A second project you haven't shared
+stays completely invisible to the other profile; nothing else leaks.
+
+Check what's currently shared vs. isolated for a profile, read-only:
+
+```bash
+claudepool sharing work
+```
+
+Lists every config item (`CLAUDE.md`, `skills`, `plugins`) and every
+project under that profile, each marked `[shared]` or `[isolated]`.
 
 ## Usage/quota visibility
 
@@ -149,13 +172,14 @@ no manual `claudepool use` + reload shortcut needed.
 **On conversation continuity:** by default, profiles are fully isolated,
 so a fresh profile has no record of the chat that just hit its limit.
 But the chat transcript itself lives in `CLAUDE_CONFIG_DIR/projects/`,
-not anywhere tied to the account's identity — so if you share that
-directory across profiles (`claudepool share work --items projects` on
-each one), failover *does* carry the conversation over: the next
-account reads the same transcripts, the same way two config dirs with
-`projects/` symlinked to each other always have. The trade-off is the
-same as any shared item: those profiles can now read each other's
-project history, not just their own.
+not anywhere tied to the account's identity — so if you share *this*
+project between profiles first (`claudepool share-project work` and
+`claudepool share-project personal`, run from the project directory),
+failover *does* carry the conversation over: the next account reads
+the same transcript for that project, the same way two config dirs
+with that one project's folder symlinked to each other always have.
+Other projects you haven't shared stay untouched — see "Sharing one
+project's conversation" above.
 
 ## What it fixes vs. a naive version
 

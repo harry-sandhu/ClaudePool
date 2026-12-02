@@ -134,6 +134,8 @@ def enable_sharing(name, items=None):
     for item in items:
         target = SHARED_DIR / item
         source = profile_dir / item
+        source.parent.mkdir(parents=True, exist_ok=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
 
         if source.is_symlink():
             shared.append(item)
@@ -143,7 +145,7 @@ def enable_sharing(name, items=None):
             if not target.exists():
                 shutil.move(str(source), str(target))
             else:
-                backup = profile_dir / (item + ".pre-share-backup")
+                backup = source.parent / (source.name + ".pre-share-backup")
                 if backup.exists():
                     if backup.is_dir():
                         shutil.rmtree(backup)
@@ -161,6 +163,50 @@ def enable_sharing(name, items=None):
         shared.append(item)
 
     return {"shared_dir": SHARED_DIR, "items": shared}
+
+
+def project_slug(path=None):
+    """Claude Code's naming for a project's folder under projects/: the
+    absolute path with path separators replaced by '-'."""
+    p = str(Path(path or os.getcwd()).resolve())
+    slug = p.replace(os.sep, "-")
+    if os.altsep:
+        slug = slug.replace(os.altsep, "-")
+    return slug
+
+
+def share_project(name, path=None):
+    """Shares just one project's conversation history between profiles,
+    instead of the whole projects/ directory (which would expose every
+    project to every profile). Call once per profile you want in sync.
+    """
+    slug = project_slug(path)
+    result = enable_sharing(name, items=[f"projects/{slug}"])
+    result["project_path"] = str(Path(path or os.getcwd()).resolve())
+    result["slug"] = slug
+    return result
+
+
+def sharing_status(name):
+    """Read-only view: what's shared vs. isolated for a profile.
+
+    Returns {"shared_dir": ..., "items": [(item, shared_bool), ...],
+    "projects": [(slug, shared_bool), ...]}.
+    """
+    profile_dir = Path(get_profile_dir(name))
+
+    items = []
+    for item in SHARE_ITEMS:
+        source = profile_dir / item
+        items.append((item, source.is_symlink()))
+
+    projects = []
+    projects_dir = profile_dir / "projects"
+    if projects_dir.is_dir():
+        for entry in sorted(projects_dir.iterdir()):
+            projects.append((entry.name, entry.is_symlink()))
+
+    return {"shared_dir": SHARED_DIR, "items": items, "projects": projects}
 
 
 STATUSLINE_SCRIPT_NAME = "claudepool-statusline"

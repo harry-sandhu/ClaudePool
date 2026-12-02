@@ -60,6 +60,34 @@ def cmd_share(args):
     print(f"Shared directory: {result['shared_dir']}")
 
 
+def cmd_share_project(args):
+    try:
+        result = core.share_project(args.name, args.path)
+    except core.ClaudepoolError as e:
+        sys.exit(str(e))
+    print(f"Project: {result['project_path']}")
+    print(f"Shared for '{args.name}' (slug: {result['slug']})")
+    print(f"Shared directory: {result['shared_dir']}")
+    print("Run this for every other profile you want to see the same "
+          "conversation for this project.")
+
+
+def cmd_sharing(args):
+    try:
+        result = core.sharing_status(args.name)
+    except core.ClaudepoolError as e:
+        sys.exit(str(e))
+    print(f"Shared directory: {result['shared_dir']}\n")
+    print("Config items:")
+    for item, shared in result["items"]:
+        print(f"  {'[shared]  ' if shared else '[isolated]'} {item}")
+    print("\nProjects:")
+    if not result["projects"]:
+        print("  (none yet)")
+    for slug, shared in result["projects"]:
+        print(f"  {'[shared]  ' if shared else '[isolated]'} {slug}")
+
+
 def cmd_track(args):
     try:
         script = core.enable_usage_tracking(args.name)
@@ -179,6 +207,22 @@ def build_parser():
     sh.add_argument("name")
     sh.add_argument("--items", nargs="+", help="override the default item list")
     sh.set_defaults(func=cmd_share)
+
+    sp = sub.add_parser(
+        "share-project",
+        help="share one project's conversation history (not the whole "
+             "projects/ dir) between profiles",
+    )
+    sp.add_argument("name")
+    sp.add_argument("path", nargs="?", help="project directory (default: cwd)")
+    sp.set_defaults(func=cmd_share_project)
+
+    st = sub.add_parser(
+        "sharing",
+        help="read-only: show what's shared vs. isolated for a profile",
+    )
+    st.add_argument("name")
+    st.set_defaults(func=cmd_sharing)
 
     tr = sub.add_parser(
         "track",
