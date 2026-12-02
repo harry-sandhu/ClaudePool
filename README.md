@@ -6,8 +6,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Switch the **VS Code Claude Code extension** between multiple Claude
-accounts — e.g. a separate account per client, per project, or for work vs.
-personal use — without losing the conversation you were in when you switch.
+accounts (e.g. a separate account per client, per project, or for work vs.
+personal use) without losing the conversation you were in when you switch.
 
 Plain Python 3, no third-party dependencies, nothing pre-wired in. It never
 touches an existing `~/.claude*` directory unless you explicitly register
@@ -15,10 +15,10 @@ it as a profile. Each person installs it and logs into their own account(s).
 
 - **CLI + GUI**, same logic underneath either way.
 - **Auto-failover**: detects a 429 via Claude Code's own hook, switches to
-  the next logged-in account, and reloads VS Code — no manual steps.
+  the next logged-in account, and reloads VS Code. No manual steps.
 - **Conversations follow you**: profiles share `projects/` by default, so
   switching accounts mid-task doesn't start you over.
-- **Finds accounts you already have** (`~/.claude`, `~/.claude-work`, …)
+- **Finds accounts you already have** (`~/.claude`, `~/.claude-work`, etc.)
   so you never lose track of one once you start adding profiles.
 - **Usage/quota visibility** in `claudepool list` via Claude Code's own
   statusline data.
@@ -73,7 +73,7 @@ On launch it silently checks for unregistered accounts (see "Finding
 accounts you already have" below) and offers to import any it finds; the
 **Detect Accounts** toolbar button re-runs that check on demand.
 
-The GUI is a thin front end over the CLI below — nothing it does isn't
+The GUI is a thin front end over the CLI below. Nothing it does isn't
 also a `claudepool` subcommand.
 
 ## CLI reference
@@ -106,9 +106,9 @@ claudepool remove work
 
 ## Finding accounts you already have
 
-If you already log in to Claude Code without claudepool — the default
+If you already log in to Claude Code without claudepool (the default
 `~/.claude`, or a second account you've pointed at `~/.claude-work` or
-similar via `CLAUDE_CONFIG_DIR` — claudepool won't know about it until you
+similar via `CLAUDE_CONFIG_DIR`), claudepool won't know about it until you
 register it.
 
 ```bash
@@ -118,7 +118,7 @@ claudepool detect --import  # registers all of them, auto-naming each
                              # (~/.claude -> "default", ~/.claude-work -> "work")
 ```
 
-Importing only registers the directory as a profile — it never moves,
+Importing only registers the directory as a profile. It never moves,
 modifies, or shares anything, and (unlike `add`) does **not** turn on
 `projects/` sharing by default, since an imported account already has its
 own real history you didn't ask to merge with anything else. Run
@@ -128,11 +128,11 @@ that.
 ## Conversations: shared by default
 
 `claudepool add` shares every new profile's `projects/` directory with
-every other profile automatically — the same arrangement as two real
+every other profile automatically, the same arrangement as two real
 Claude Code accounts where one's `projects/` is symlinked to the other's:
 whichever account you're logged into, you see the same conversation
 history for whatever project you're in. This does **not** mix different
-projects together — each project is already its own subfolder, named from
+projects together. Each project is already its own subfolder, named from
 its own path, regardless of sharing. Sharing the directory just means
 every profile is looking at the same set of subfolders; two different
 projects still never share a conversation with each other.
@@ -151,9 +151,9 @@ claudepool share-project personal
 ```
 
 Run from inside the project (or pass a path). It shares only that one
-project's transcript folder — identified the same way Claude Code names it
-(`/home/you/projects/foo` → `-home-you-projects-foo`) — between whichever
-profiles you run it for, without sharing the rest of `projects/`.
+project's transcript folder, identified the same way Claude Code names it
+(`/home/you/projects/foo` turns into `-home-you-projects-foo`), between
+whichever profiles you run it for, without sharing the rest of `projects/`.
 
 Check what's currently shared vs. isolated for a profile, read-only:
 
@@ -167,7 +167,7 @@ project under that profile, each marked `[shared]` or `[isolated]`.
 ## Sharing config across profiles
 
 `CLAUDE.md`, `skills/`, and `plugins/` stay private to each profile by
-default (unlike `projects/` — see above), which means setting each one up
+default (unlike `projects/`, see above), which means setting each one up
 from scratch. To share them across accounts instead of duplicating:
 
 ```bash
@@ -176,10 +176,10 @@ claudepool share personal
 ```
 
 The first profile you share *donates* its existing copy to become the
-canonical one, under `~/.claudepool/shared/`; every profile you share after
+canonical one, under `~/.claudepool/shared/`. Every profile you share after
 that gets its own copy moved aside as `<item>.pre-share-backup` (never
 deleted) and replaced with a symlink to the shared copy. Credentials
-(`.credentials.json`) are never shared — only what you ask for, via
+(`.credentials.json`) are never shared, only what you ask for, via
 `--items`.
 
 ## Usage/quota visibility
@@ -204,7 +204,7 @@ that profile at least once, and only for Pro/Max/Ultra accounts.
 ## Auto-failover on rate limit
 
 Claude Code fires a `StopFailure` hook (matcher `rate_limit`) whenever a
-turn dies from a 429 — and the hook still runs even though the model itself
+turn dies from a 429. The hook still runs even though the model itself
 can no longer respond, because it's the local Claude Code process running
 it, not the rate-limited session. Wire that up to automatically switch and
 reload:
@@ -224,12 +224,12 @@ reload:
 
 Add that to your Claude Code `settings.json`. `claudepool failover`
 switches VS Code to the next *logged-in* profile other than the one
-currently active, and makes a best-effort attempt to reload VS Code — no
+currently active, and makes a best-effort attempt to reload VS Code. No
 manual `claudepool use` + reload needed.
 
 **On conversation continuity:** since profiles share `projects/` by
 default (see "Conversations: shared by default" above), failover *does*
-carry the conversation over — the account you land on reads the same
+carry the conversation over. The account you land on reads the same
 transcript for whatever project you're in, because that directory was
 never actually separated between them. If you added a profile with
 `--no-share-projects`, failing over to it starts blank instead.
@@ -239,7 +239,7 @@ treat rotating between accounts specifically *to get around* usage limits
 as against the rules, separately from simply holding multiple accounts
 for separate legitimate uses (work vs. personal, different clients, etc.).
 This tool doesn't touch OAuth tokens or route them through anything other
-than the official `claude` CLI — each profile just logs in normally — but
+than the official `claude` CLI, each profile just logs in normally, but
 the account-policy question is between you and Anthropic's terms, not
 something this README can settle. Use your own judgment.
 
@@ -272,7 +272,7 @@ others. Compared to a naive version of the same idea, this one:
    `CLAUDE_CONFIG_DIR`, so each profile's Keychain entries stay separate too
    (Claude Code 2.1.144+). No effect on Linux/Windows.
 7. **Shares conversations across accounts by default**, and finds accounts
-   you already have — see the two sections above.
+   you already have. See the two sections above.
 
 ## Limitations
 
