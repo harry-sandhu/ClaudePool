@@ -26,10 +26,27 @@ git clone <this repo> claudepool && cd claudepool
 ./install.sh
 ```
 
-This copies `bin/claudepool` to `~/.local/bin/claudepool`. Make sure
-`~/.local/bin` is on your `PATH`.
+This installs the files to `~/.local/share/claudepool` and adds two
+launcher commands to `~/.local/bin`: `claudepool` (CLI) and
+`claudepool-gui` (GUI). Make sure `~/.local/bin` is on your `PATH`.
 
-## Usage
+The GUI needs Tkinter's system package: `tk` on Arch, `python3-tk` on
+Debian/Ubuntu, bundled already on macOS/Windows Python installers.
+
+## GUI
+
+```bash
+claudepool-gui
+```
+
+A small window listing your accounts. **+ Add Account** prompts for a
+name and creates the profile; it then offers to open a terminal running
+`claude` so you can log in right away. Select an account and use
+**Login**, **Use in VS Code**, or **Remove**. It's a thin front end over
+the same logic as the CLI below — nothing it does isn't also a `claudepool`
+subcommand.
+
+## Usage (CLI)
 
 ```bash
 # Register a new profile. Without --dir, a fresh config dir is created
