@@ -1,5 +1,9 @@
 # ClaudePool
 
+*by DevinDespair*
+
+[![Star on GitHub](https://img.shields.io/github/stars/harry-sandhu/ClaudePool?style=social)](https://github.com/harry-sandhu/ClaudePool)
+
 Switch the **VS Code Claude Code extension** between multiple Claude accounts,
 so you can move to a fresh account when one hits its usage limit.
 

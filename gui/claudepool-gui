@@ -6,6 +6,7 @@ to switch the Claude Code extension over to it.
 """
 import subprocess
 import sys
+import webbrowser
 import tkinter as tk
 from pathlib import Path
 from tkinter import font as tkfont
@@ -20,6 +21,8 @@ TERMINALS = [
     ["konsole", "-e"],
     ["xterm", "-e"],
 ]
+
+REPO_URL = "https://github.com/harry-sandhu/ClaudePool"
 
 # ---- palette: near-black surface, accent red/orange, Roboto type ---------
 
@@ -224,13 +227,21 @@ class ClaudepoolGUI(tk.Tk):
 
         title_box = tk.Frame(header, bg=BG)
         title_box.pack(side="left")
+        name_row = tk.Frame(title_box, bg=BG)
+        name_row.pack(anchor="w")
         tk.Label(
-            title_box, text="ClaudePool", bg=BG, fg=TEXT, font=font(19, bold=True),
-        ).pack(anchor="w")
+            name_row, text="ClaudePool", bg=BG, fg=TEXT, font=font(19, bold=True),
+        ).pack(side="left")
+        tk.Label(
+            name_row, text="  by DevinDespair", bg=BG, fg=ACCENT, font=font(11, bold=True),
+        ).pack(side="left", pady=(6, 0))
         tk.Label(
             title_box, text="Switch Claude accounts for the VS Code extension",
             bg=BG, fg=TEXT_DIM, font=font(10),
         ).pack(anchor="w")
+
+        star = Button(header, "★  Star on GitHub", lambda: webbrowser.open(REPO_URL))
+        star.pack(side="right", anchor="e")
 
     def _build_toolbar(self):
         bar = tk.Frame(self, bg=BG)
