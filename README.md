@@ -94,8 +94,11 @@ The first profile you share *donates* its existing copy to become the
 canonical one, under `~/.claudepool/shared/`; every profile you share
 after that gets its own copy moved aside as `<item>.pre-share-backup`
 (never deleted) and replaced with a symlink to the shared copy. Credentials
-(`.credentials.json`) are never shared — only the three items above, and
-only the ones you ask for (`--items CLAUDE.md` to share just that one).
+(`.credentials.json`) are never shared — only what you ask for, via `--items`.
+
+`--items` also accepts `projects` (Claude Code's session/transcript
+directory), not shared by default: `claudepool share work --items
+projects`. See "Auto-failover" below for why you'd want that.
 
 ## Usage/quota visibility
 
@@ -143,12 +146,16 @@ switches VS Code to the next *logged-in* profile other than the one
 currently active, and makes a best-effort attempt to reload VS Code —
 no manual `claudepool use` + reload shortcut needed.
 
-**What this does not do:** it doesn't carry the conversation over. Each
-profile is a fully isolated `CLAUDE_CONFIG_DIR`, so the account you
-fail over to has no record of the chat that just hit its limit — you'll
-need to re-ask your question once VS Code reloads. True mid-conversation
-continuity would require sharing session history across profiles, which
-breaks that isolation and isn't something this tool does.
+**On conversation continuity:** by default, profiles are fully isolated,
+so a fresh profile has no record of the chat that just hit its limit.
+But the chat transcript itself lives in `CLAUDE_CONFIG_DIR/projects/`,
+not anywhere tied to the account's identity — so if you share that
+directory across profiles (`claudepool share work --items projects` on
+each one), failover *does* carry the conversation over: the next
+account reads the same transcripts, the same way two config dirs with
+`projects/` symlinked to each other always have. The trade-off is the
+same as any shared item: those profiles can now read each other's
+project history, not just their own.
 
 ## What it fixes vs. a naive version
 
