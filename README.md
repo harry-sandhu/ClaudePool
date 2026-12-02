@@ -6,8 +6,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Switch the **VS Code Claude Code extension** between multiple Claude
-accounts, so you can move to a fresh account the moment one hits its usage
-limit — without losing the conversation you were in.
+accounts — e.g. a separate account per client, per project, or for work vs.
+personal use — without losing the conversation you were in when you switch.
 
 Plain Python 3, no third-party dependencies, nothing pre-wired in. It never
 touches an existing `~/.claude*` directory unless you explicitly register
@@ -233,6 +233,15 @@ carry the conversation over — the account you land on reads the same
 transcript for whatever project you're in, because that directory was
 never actually separated between them. If you added a profile with
 `--no-share-projects`, failing over to it starts blank instead.
+
+**A note on account policy:** Anthropic's consumer terms are reported to
+treat rotating between accounts specifically *to get around* usage limits
+as against the rules, separately from simply holding multiple accounts
+for separate legitimate uses (work vs. personal, different clients, etc.).
+This tool doesn't touch OAuth tokens or route them through anything other
+than the official `claude` CLI — each profile just logs in normally — but
+the account-policy question is between you and Anthropic's terms, not
+something this README can settle. Use your own judgment.
 
 ## Prior art / why this one
 
