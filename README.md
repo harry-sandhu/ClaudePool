@@ -79,6 +79,39 @@ After `claudepool use`, reload VS Code ("Developer: Reload Window") for
 the change to take effect. Pass `--reload` to attempt this automatically
 (best-effort; see Limitations).
 
+## Auto-failover on rate limit
+
+Claude Code fires a `StopFailure` hook (matcher `rate_limit`) whenever a
+turn dies from a 429 — and the hook still runs even though the model
+itself can no longer respond, because it's the local Claude Code process
+running it, not the rate-limited session. Wire that up to automatically
+switch and reload:
+
+```json
+{
+  "hooks": {
+    "StopFailure": [
+      {
+        "matcher": "rate_limit",
+        "hooks": [{ "type": "command", "command": "claudepool failover" }]
+      }
+    ]
+  }
+}
+```
+
+Add that to your Claude Code `settings.json`. `claudepool failover`
+switches VS Code to the next *logged-in* profile other than the one
+currently active, and makes a best-effort attempt to reload VS Code —
+no manual `claudepool use` + reload shortcut needed.
+
+**What this does not do:** it doesn't carry the conversation over. Each
+profile is a fully isolated `CLAUDE_CONFIG_DIR`, so the account you
+fail over to has no record of the chat that just hit its limit — you'll
+need to re-ask your question once VS Code reloads. True mid-conversation
+continuity would require sharing session history across profiles, which
+breaks that isolation and isn't something this tool does.
+
 ## What it fixes vs. a naive version
 
 1. **Position-independent settings patch.** Finds the `CLAUDE_CONFIG_DIR`

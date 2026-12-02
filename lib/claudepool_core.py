@@ -246,6 +246,36 @@ def try_auto_reload() -> bool:
     return False
 
 
+def pick_failover_profile(exclude_name=None):
+    """Returns the name of the first other logged-in profile, in stored order."""
+    store = load_store()
+    for name, info in store["profiles"].items():
+        if name == exclude_name:
+            continue
+        if has_credentials(info["dir"]):
+            return name
+    return None
+
+
+def failover(settings=None, keep=5):
+    """Switches VS Code to the next logged-in profile other than the current one.
+
+    Meant to be run unattended (e.g. from a Claude Code StopFailure hook on
+    rate_limit), so it always attempts the best-effort reload.
+    """
+    status = current_status(settings)
+    candidate = pick_failover_profile(exclude_name=status["active_profile"])
+    if not candidate:
+        raise ClaudepoolError(
+            "No other logged-in profile to fail over to. "
+            "Add and log in to a second account with: claudepool add <name> && claudepool login <name>"
+        )
+    result = use_profile(candidate, settings=settings, keep=keep, force=False)
+    result["profile"] = candidate
+    result["reloaded"] = try_auto_reload()
+    return result
+
+
 def current_status(settings=None):
     settings_path = resolve_settings_path(settings)
     text = settings_path.read_text()
