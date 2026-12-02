@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""claudepool-gui: a minimal Tkinter front end for claudepool.
+"""claudepool-gui: a retro terminal-styled Tkinter front end for claudepool.
 
-Add accounts with the + button, pick one, and click "Use in VS Code"
-to switch the Claude Code extension over to it.
+Add accounts with [+ ADD], pick one, and hit [USE] to switch the Claude
+Code extension over to it.
 """
 import subprocess
 import sys
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import font as tkfont
+from tkinter import ttk
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import claudepool_core as core  # noqa: E402
@@ -20,68 +21,281 @@ TERMINALS = [
     ["xterm", "-e"],
 ]
 
+BG = "#001100"
+FG = "#39ff14"
+FG_DIM = "#1d8a0c"
+AMBER = "#ffb000"
+RED = "#ff3b30"
+FONT_NAME = "Courier New"
+
+BANNER_TITLE = "C L A U D E P O O L"
+BANNER_RULE = "=" * 46
+
+
+def mono(size=11, bold=False, slant="roman"):
+    return tkfont.Font(family=FONT_NAME, size=size, weight="bold" if bold else "normal", slant=slant)
+
+
+class RetroToplevel(tk.Toplevel):
+    """A borderless-feeling, terminal-styled modal dialog base."""
+
+    def __init__(self, parent, title):
+        super().__init__(parent)
+        self.configure(bg=BG, highlightthickness=2, highlightbackground=FG, highlightcolor=FG)
+        self.title(title)
+        self.transient(parent)
+        self.grab_set()
+        self.resizable(False, False)
+        self.result = None
+        tk.Label(
+            self, text=f"[ {title.upper()} ]", bg=BG, fg=AMBER, font=mono(11, bold=True)
+        ).pack(fill="x", padx=10, pady=(10, 4))
+
+    def center_on(self, parent):
+        self.update_idletasks()
+        x = parent.winfo_rootx() + (parent.winfo_width() - self.winfo_width()) // 2
+        y = parent.winfo_rooty() + (parent.winfo_height() - self.winfo_height()) // 2
+        self.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+
+    def retro_button(self, parent, text, command, accent=FG):
+        return tk.Button(
+            parent, text=text, command=command, bg=BG, fg=accent,
+            activebackground=accent, activeforeground=BG,
+            font=mono(10, bold=True), relief="ridge", bd=2,
+            highlightbackground=accent, highlightthickness=1,
+            padx=10, pady=4, cursor="hand2",
+        )
+
+
+def ask_string(parent, title, prompt, initial=""):
+    dlg = RetroToplevel(parent, title)
+    tk.Label(dlg, text=prompt, bg=BG, fg=FG, font=mono(10), justify="left").pack(
+        padx=14, pady=(4, 6), anchor="w"
+    )
+    var = tk.StringVar(value=initial)
+    entry = tk.Entry(
+        dlg, textvariable=var, bg="#000000", fg=FG, insertbackground=FG,
+        font=mono(12, bold=True), relief="solid", bd=1,
+        highlightbackground=FG, highlightcolor=FG, highlightthickness=1,
+    )
+    entry.pack(fill="x", padx=14, pady=(0, 10))
+    entry.focus_set()
+
+    btns = tk.Frame(dlg, bg=BG)
+    btns.pack(pady=(0, 12))
+
+    def confirm(event=None):
+        dlg.result = var.get().strip()
+        dlg.destroy()
+
+    def cancel(event=None):
+        dlg.result = None
+        dlg.destroy()
+
+    dlg.retro_button(btns, "[ OK ]", confirm).pack(side="left", padx=4)
+    dlg.retro_button(btns, "[ CANCEL ]", cancel, accent=FG_DIM).pack(side="left", padx=4)
+    dlg.bind("<Return>", confirm)
+    dlg.bind("<Escape>", cancel)
+    dlg.center_on(parent)
+    dlg.wait_window()
+    return dlg.result
+
+
+def ask_yesno(parent, title, message, accent=AMBER):
+    dlg = RetroToplevel(parent, title)
+    tk.Label(
+        dlg, text=message, bg=BG, fg=accent, font=mono(10),
+        justify="left", wraplength=360,
+    ).pack(padx=14, pady=(4, 10))
+
+    btns = tk.Frame(dlg, bg=BG)
+    btns.pack(pady=(0, 12))
+
+    def yes():
+        dlg.result = True
+        dlg.destroy()
+
+    def no():
+        dlg.result = False
+        dlg.destroy()
+
+    dlg.retro_button(btns, "[ Y ] YES", yes).pack(side="left", padx=4)
+    dlg.retro_button(btns, "[ N ] NO", no, accent=FG_DIM).pack(side="left", padx=4)
+    dlg.bind("y", lambda e: yes())
+    dlg.bind("n", lambda e: no())
+    dlg.bind("<Return>", lambda e: yes())
+    dlg.bind("<Escape>", lambda e: no())
+    dlg.center_on(parent)
+    dlg.wait_window()
+    return bool(dlg.result)
+
+
+def show_message(parent, title, message, accent=FG):
+    dlg = RetroToplevel(parent, title)
+    tk.Label(
+        dlg, text=message, bg=BG, fg=accent, font=mono(10),
+        justify="left", wraplength=380,
+    ).pack(padx=14, pady=(4, 10))
+    btns = tk.Frame(dlg, bg=BG)
+    btns.pack(pady=(0, 12))
+    dlg.retro_button(btns, "[ OK ]", dlg.destroy).pack()
+    dlg.bind("<Return>", lambda e: dlg.destroy())
+    dlg.bind("<Escape>", lambda e: dlg.destroy())
+    dlg.center_on(parent)
+    dlg.wait_window()
+
 
 class ClaudepoolGUI(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("ClaudePool")
-        self.geometry("460x360")
-        self.minsize(380, 280)
+        self.title("CLAUDEPOOL :: ACCOUNT MANAGER")
+        self.configure(bg=BG)
+        self.geometry("680x420")
+        self.minsize(560, 320)
 
-        toolbar = ttk.Frame(self, padding=8)
-        toolbar.pack(fill="x")
-
-        ttk.Button(toolbar, text="+ Add Account", command=self.add_account).pack(side="left")
-        ttk.Button(toolbar, text="Login", command=self.login_selected).pack(side="left", padx=4)
-        ttk.Button(toolbar, text="Use in VS Code", command=self.use_selected).pack(side="left", padx=4)
-        ttk.Button(toolbar, text="Remove", command=self.remove_selected).pack(side="left", padx=4)
-        ttk.Button(toolbar, text="Refresh", command=self.refresh).pack(side="right")
-
-        columns = ("name", "status", "dir")
-        self.tree = ttk.Treeview(self, columns=columns, show="headings", selectmode="browse")
-        self.tree.heading("name", text="Account")
-        self.tree.heading("status", text="Status")
-        self.tree.heading("dir", text="Config directory")
-        self.tree.column("name", width=100)
-        self.tree.column("status", width=100)
-        self.tree.column("dir", width=240)
-        self.tree.pack(fill="both", expand=True, padx=8, pady=(0, 8))
-
-        self.status_var = tk.StringVar(value="Ready.")
-        ttk.Label(self, textvariable=self.status_var, anchor="w", padding=(8, 4)).pack(fill="x")
+        self._blink_on = True
+        self._style_ttk()
+        self._build_banner()
+        self._build_toolbar()
+        self._build_table()
+        self._build_statusbar()
 
         self.refresh()
+        self._blink()
+
+    # ---- look & feel -----------------------------------------------------
+
+    def _style_ttk(self):
+        style = ttk.Style(self)
+        style.theme_use("clam")
+        style.configure(
+            "Retro.Treeview",
+            background="#000000", fieldbackground="#000000", foreground=FG,
+            font=mono(10), rowheight=24, borderwidth=0,
+        )
+        style.configure(
+            "Retro.Treeview.Heading",
+            background=BG, foreground=AMBER, font=mono(10, bold=True),
+            borderwidth=1, relief="ridge",
+        )
+        style.map(
+            "Retro.Treeview",
+            background=[("selected", FG)],
+            foreground=[("selected", "#000000")],
+        )
+        style.layout("Retro.Treeview", style.layout("Treeview"))
+
+    def _build_banner(self):
+        frame = tk.Frame(self, bg=BG, highlightbackground=FG, highlightthickness=1)
+        frame.pack(fill="x", padx=10, pady=(10, 6))
+        tk.Label(
+            frame, text=BANNER_RULE, bg=BG, fg=FG_DIM, font=mono(10, bold=True),
+        ).pack(anchor="w", padx=10, pady=(8, 0))
+        tk.Label(
+            frame, text=BANNER_TITLE, bg=BG, fg=FG, font=mono(20, bold=True),
+        ).pack(anchor="w", padx=10, pady=(2, 2))
+        tk.Label(
+            frame, text="> ACCOUNT SWITCHER FOR CLAUDE CODE // VS CODE EXTENSION",
+            bg=BG, fg=AMBER, font=mono(9, bold=True), justify="left",
+        ).pack(anchor="w", padx=10, pady=(0, 4))
+        tk.Label(
+            frame, text=BANNER_RULE, bg=BG, fg=FG_DIM, font=mono(10, bold=True),
+        ).pack(anchor="w", padx=10, pady=(0, 8))
+
+    def _build_toolbar(self):
+        bar = tk.Frame(self, bg=BG)
+        bar.pack(fill="x", padx=10, pady=(0, 6))
+
+        def btn(text, command, accent=FG):
+            b = tk.Button(
+                bar, text=text, command=command, bg=BG, fg=accent,
+                activebackground=accent, activeforeground=BG,
+                font=mono(10, bold=True), relief="ridge", bd=2,
+                highlightbackground=accent, highlightthickness=1,
+                padx=10, pady=5, cursor="hand2",
+            )
+            b.pack(side="left", padx=(0, 6))
+            return b
+
+        btn("[ + ADD ]", self.add_account, accent=AMBER)
+        btn("[ LOGIN ]", self.login_selected)
+        btn("[ USE ]", self.use_selected)
+        btn("[ DEL ]", self.remove_selected, accent=RED)
+        tk.Button(
+            bar, text="[ SYNC ]", command=self.refresh, bg=BG, fg=FG_DIM,
+            activebackground=FG_DIM, activeforeground=BG, font=mono(10, bold=True),
+            relief="ridge", bd=2, highlightbackground=FG_DIM, highlightthickness=1,
+            padx=10, pady=5, cursor="hand2",
+        ).pack(side="right")
+
+    def _build_table(self):
+        wrap = tk.Frame(self, bg=BG, highlightbackground=FG, highlightthickness=1)
+        wrap.pack(fill="both", expand=True, padx=10, pady=(0, 6))
+
+        columns = ("name", "status", "dir")
+        self.tree = ttk.Treeview(
+            wrap, columns=columns, show="headings", selectmode="browse",
+            style="Retro.Treeview",
+        )
+        self.tree.heading("name", text="ACCOUNT")
+        self.tree.heading("status", text="STATUS")
+        self.tree.heading("dir", text="CONFIG DIRECTORY")
+        self.tree.column("name", width=140)
+        self.tree.column("status", width=130)
+        self.tree.column("dir", width=340)
+        self.tree.pack(fill="both", expand=True, padx=1, pady=1)
+        self.tree.tag_configure("online", foreground=FG)
+        self.tree.tag_configure("offline", foreground=AMBER)
+
+    def _build_statusbar(self):
+        bar = tk.Frame(self, bg="#000000", highlightbackground=FG, highlightthickness=1)
+        bar.pack(fill="x", padx=10, pady=(0, 10))
+        self.status_var = tk.StringVar(value="READY")
+        tk.Label(
+            bar, textvariable=self.status_var, bg="#000000", fg=FG,
+            font=mono(10, bold=True), anchor="w", padx=8, pady=4,
+        ).pack(fill="x", side="left", expand=True)
+        self.cursor_label = tk.Label(
+            bar, text="_", bg="#000000", fg=FG, font=mono(10, bold=True), padx=8,
+        )
+        self.cursor_label.pack(side="right")
+
+    def _blink(self):
+        self._blink_on = not self._blink_on
+        self.cursor_label.configure(text="_" if self._blink_on else " ")
+        self.after(500, self._blink)
+
+    # ---- actions -----------------------------------------------------
 
     def set_status(self, text):
-        self.status_var.set(text)
+        self.status_var.set(f"> {text}")
 
     def refresh(self):
         self.tree.delete(*self.tree.get_children())
         for name, d, logged_in in core.list_profiles():
-            status = "logged in" if logged_in else "not logged in"
-            self.tree.insert("", "end", iid=name, values=(name, status, d))
+            status = "ONLINE" if logged_in else "NOT LOGGED IN"
+            tag = "online" if logged_in else "offline"
+            self.tree.insert("", "end", iid=name, values=(name.upper(), status, d), tags=(tag,))
+        self.set_status(f"{len(self.tree.get_children())} ACCOUNT(S) LOADED")
 
     def selected_name(self):
         sel = self.tree.selection()
         if not sel:
-            messagebox.showinfo("ClaudePool", "Select an account first.")
+            show_message(self, "Error", "SELECT AN ACCOUNT FIRST.", accent=AMBER)
             return None
         return sel[0]
 
     def add_account(self):
-        name = simpledialog.askstring("Add Account", "Name for the new account (e.g. work, personal):")
-        if not name:
-            return
-        name = name.strip()
+        name = ask_string(self, "Add Account", "NAME FOR THE NEW ACCOUNT (e.g. work, personal):")
         if not name:
             return
         try:
             core.add_profile(name)
         except core.ClaudepoolError as e:
-            messagebox.showerror("ClaudePool", str(e))
+            show_message(self, "Error", str(e), accent=RED)
             return
         self.refresh()
-        if messagebox.askyesno("ClaudePool", f"Account '{name}' added. Log in now?"):
+        if ask_yesno(self, "Login", f"ACCOUNT '{name.upper()}' ADDED.\n\nLOG IN NOW?"):
             self.login_account(name)
 
     def login_selected(self):
@@ -93,21 +307,22 @@ class ClaudepoolGUI(tk.Tk):
         try:
             env = core.login_env(name)
         except core.ClaudepoolError as e:
-            messagebox.showerror("ClaudePool", str(e))
+            show_message(self, "Error", str(e), accent=RED)
             return
 
         for term in TERMINALS:
             exe = term[0]
             if subprocess.call(["which", exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
                 subprocess.Popen(term + ["claude"], env=env)
-                self.set_status(f"Opened a terminal for '{name}' — log in there, then exit the session.")
+                self.set_status(f"TERMINAL OPENED FOR '{name.upper()}' — LOG IN, THEN EXIT")
                 self.after(2000, self.refresh)
                 return
 
-        messagebox.showinfo(
-            "ClaudePool",
-            "No terminal emulator found to open automatically.\n\n"
-            f"Run this yourself:\nCLAUDE_CONFIG_DIR={env['CLAUDE_CONFIG_DIR']} claude",
+        show_message(
+            self, "Manual Login",
+            "NO TERMINAL EMULATOR FOUND.\n\nRUN THIS YOURSELF:\n"
+            f"CLAUDE_CONFIG_DIR={env['CLAUDE_CONFIG_DIR']} claude",
+            accent=AMBER,
         )
 
     def use_selected(self):
@@ -117,41 +332,40 @@ class ClaudepoolGUI(tk.Tk):
         try:
             result = core.use_profile(name)
         except core.ClaudepoolError as e:
-            if "not logged in" in str(e) and messagebox.askyesno(
-                "ClaudePool", f"{e}\n\nSwitch anyway?"
-            ):
+            if "not logged in" in str(e) and ask_yesno(self, "Not Logged In", f"{e}\n\nSWITCH ANYWAY?"):
                 try:
                     result = core.use_profile(name, force=True)
                 except core.ClaudepoolError as e2:
-                    messagebox.showerror("ClaudePool", str(e2))
+                    show_message(self, "Error", str(e2), accent=RED)
                     return
             else:
-                messagebox.showerror("ClaudePool", str(e))
+                show_message(self, "Error", str(e), accent=RED)
                 return
 
-        if messagebox.askyesno(
-            "ClaudePool",
-            f"Switched VS Code to '{name}'.\n\n"
-            "Reload VS Code now to apply it? (best-effort, may not always work)",
+        if ask_yesno(
+            self, "Reload VS Code",
+            f"SWITCHED VS CODE TO '{name.upper()}'.\n\n"
+            "RELOAD VS CODE NOW? (best-effort, may not always work)",
         ):
             if not core.try_auto_reload():
-                messagebox.showinfo(
-                    "ClaudePool",
-                    "Could not reload automatically. In VS Code, run "
-                    "'Developer: Reload Window' manually.",
+                show_message(
+                    self, "Manual Reload",
+                    "COULD NOT RELOAD AUTOMATICALLY.\nIN VS CODE, RUN "
+                    "'Developer: Reload Window' MANUALLY.",
+                    accent=AMBER,
                 )
-        self.set_status(f"Active profile: {name} ({result['config_dir']})")
+        self.set_status(f"ACTIVE PROFILE: {name.upper()} ({result['config_dir']})")
 
     def remove_selected(self):
         name = self.selected_name()
         if not name:
             return
-        if not messagebox.askyesno("ClaudePool", f"Remove profile '{name}'? Its files stay on disk."):
+        if not ask_yesno(self, "Remove", f"REMOVE PROFILE '{name.upper()}'?\nITS FILES STAY ON DISK.", accent=RED):
             return
         try:
             core.remove_profile(name)
         except core.ClaudepoolError as e:
-            messagebox.showerror("ClaudePool", str(e))
+            show_message(self, "Error", str(e), accent=RED)
             return
         self.refresh()
 
