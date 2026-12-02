@@ -74,7 +74,15 @@ def read_usage_cache(config_dir):
         return None
 
 
-def add_profile(name, explicit_dir=None, force=False):
+def add_profile(name, explicit_dir=None, force=False, share_projects=True):
+    """share_projects=True (the default) symlinks this profile's whole
+    projects/ directory into the shared store, same as a fresh install of
+    a second Claude Code account whose projects/ you point at an existing
+    one: every account sees every project's conversation history, but
+    projects stay separate from each other regardless, since Claude Code
+    already keys each one by its own path. Pass False to keep this
+    profile's conversations private to itself.
+    """
     store = load_store()
     if name in store["profiles"] and not force:
         raise ClaudepoolError(f"Profile '{name}' already exists. Use --force to overwrite.")
@@ -87,6 +95,10 @@ def add_profile(name, explicit_dir=None, force=False):
     config_dir.mkdir(parents=True, exist_ok=True)
     store["profiles"][name] = {"dir": str(config_dir)}
     save_store(store)
+
+    if share_projects:
+        enable_sharing(name, items=["projects"])
+
     return config_dir
 
 

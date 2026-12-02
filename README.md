@@ -81,9 +81,9 @@ the change to take effect. Pass `--reload` to attempt this automatically
 
 ## Sharing config across profiles
 
-Profiles are fully isolated by default, which means setting each one up
-from scratch. To share `CLAUDE.md`, `skills/`, and `plugins/` across
-accounts instead of duplicating them:
+`CLAUDE.md`, `skills/`, and `plugins/` stay private to each profile by
+default (unlike `projects/` — see below), which means setting each one
+up from scratch. To share them across accounts instead of duplicating:
 
 ```bash
 claudepool share work
@@ -96,12 +96,26 @@ after that gets its own copy moved aside as `<item>.pre-share-backup`
 (never deleted) and replaced with a symlink to the shared copy. Credentials
 (`.credentials.json`) are never shared — only what you ask for, via `--items`.
 
-## Sharing one project's conversation (not all of them)
+## Conversations: shared by default
 
-`--items projects` would share Claude Code's *entire* session directory —
-every project, visible to every profile. Usually you don't want that:
-you want *this* project's conversation kept in sync across accounts,
-without also exposing every other project you've ever worked on.
+`claudepool add` shares every new profile's `projects/` directory with
+every other profile automatically — the same arrangement as two real
+Claude Code accounts where one's `projects/` is symlinked to the
+other's: whichever account you're logged into, you see the same
+conversation history for whatever project you're in. This does **not**
+mix different projects together — each project is already its own
+subfolder, named from its own path, regardless of sharing. Sharing the
+directory just means every profile is looking at the same set of
+subfolders; two different projects still never share a conversation
+with each other.
+
+```bash
+claudepool add personal                # shares projects/ with other profiles (default)
+claudepool add work --no-share-projects  # this one's conversations stay private to it
+```
+
+If you'd rather start isolated and opt specific projects in one at a
+time instead, use `--no-share-projects` on every `add`, then:
 
 ```bash
 claudepool share-project work
@@ -111,8 +125,7 @@ claudepool share-project personal
 Run from inside the project (or pass a path). It shares only that one
 project's transcript folder — identified the same way Claude Code names
 it (`/home/you/projects/foo` → `-home-you-projects-foo`) — between
-whichever profiles you run it for. A second project you haven't shared
-stays completely invisible to the other profile; nothing else leaks.
+whichever profiles you run it for, without sharing the rest of `projects/`.
 
 Check what's currently shared vs. isolated for a profile, read-only:
 
@@ -169,17 +182,12 @@ switches VS Code to the next *logged-in* profile other than the one
 currently active, and makes a best-effort attempt to reload VS Code —
 no manual `claudepool use` + reload shortcut needed.
 
-**On conversation continuity:** by default, profiles are fully isolated,
-so a fresh profile has no record of the chat that just hit its limit.
-But the chat transcript itself lives in `CLAUDE_CONFIG_DIR/projects/`,
-not anywhere tied to the account's identity — so if you share *this*
-project between profiles first (`claudepool share-project work` and
-`claudepool share-project personal`, run from the project directory),
-failover *does* carry the conversation over: the next account reads
-the same transcript for that project, the same way two config dirs
-with that one project's folder symlinked to each other always have.
-Other projects you haven't shared stay untouched — see "Sharing one
-project's conversation" above.
+**On conversation continuity:** since profiles share `projects/` by
+default (see "Conversations: shared by default" above), failover
+*does* carry the conversation over — the account you land on reads the
+same transcript for whatever project you're in, because that directory
+was never actually separated between them. If you added a profile with
+`--no-share-projects`, failing over to it starts blank instead.
 
 ## What it fixes vs. a naive version
 

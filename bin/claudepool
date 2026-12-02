@@ -16,10 +16,17 @@ import claudepool_core as core  # noqa: E402
 
 def cmd_add(args):
     try:
-        config_dir = core.add_profile(args.name, args.dir, args.force)
+        config_dir = core.add_profile(
+            args.name, args.dir, args.force, share_projects=not args.no_share_projects
+        )
     except core.ClaudepoolError as e:
         sys.exit(str(e))
     print(f"Profile '{args.name}' -> {config_dir}")
+    if args.no_share_projects:
+        print("Conversations for this profile are private to it (--no-share-projects).")
+    else:
+        print(f"Conversations shared with other profiles via {core.SHARED_DIR}/projects "
+              "(same project stays in sync across accounts; different projects stay separate).")
     if not core.has_credentials(config_dir):
         print(f"Not logged in yet. Run: claudepool login {args.name}")
 
@@ -166,6 +173,14 @@ def build_parser():
     a.add_argument("name")
     a.add_argument("--dir", help="existing CLAUDE_CONFIG_DIR to use for this profile")
     a.add_argument("--force", action="store_true")
+    a.add_argument(
+        "--no-share-projects", action="store_true",
+        help="don't share this profile's conversation history with other profiles "
+             "(by default, all profiles share one projects/ dir, same as a second "
+             "Claude Code account whose projects/ is symlinked to the first's: "
+             "different projects stay separate regardless, since Claude Code "
+             "already keys each one by its own path)",
+    )
     a.set_defaults(func=cmd_add)
 
     r = sub.add_parser("remove", help="forget a profile (leaves its files on disk)")
