@@ -9,7 +9,7 @@ BIN_DIR="$HOME/.local/bin"
 
 mkdir -p "$SHARE_DIR" "$BIN_DIR"
 cp -r "$SRC_DIR/bin" "$SRC_DIR/lib" "$SRC_DIR/gui" "$SHARE_DIR/"
-chmod +x "$SHARE_DIR/bin/claudepool" "$SHARE_DIR/gui/claudepool-gui"
+chmod +x "$SHARE_DIR/bin/claudepool" "$SHARE_DIR/bin/claudepool-statusline" "$SHARE_DIR/gui/claudepool-gui"
 
 cat > "$BIN_DIR/claudepool" <<EOF
 #!/usr/bin/env bash
@@ -23,7 +23,13 @@ exec python3 "$SHARE_DIR/gui/claudepool-gui" "\$@"
 EOF
 chmod +x "$BIN_DIR/claudepool-gui"
 
-echo "Installed: $BIN_DIR/claudepool and $BIN_DIR/claudepool-gui"
+cat > "$BIN_DIR/claudepool-statusline" <<EOF
+#!/usr/bin/env bash
+exec python3 "$SHARE_DIR/bin/claudepool-statusline" "\$@"
+EOF
+chmod +x "$BIN_DIR/claudepool-statusline"
+
+echo "Installed: $BIN_DIR/claudepool, $BIN_DIR/claudepool-gui, $BIN_DIR/claudepool-statusline"
 echo "(files live in $SHARE_DIR)"
 
 case ":$PATH:" in

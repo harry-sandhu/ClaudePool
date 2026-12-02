@@ -258,17 +258,19 @@ class ClaudepoolGUI(tk.Tk):
         wrap = Card(self)
         wrap.pack(fill="both", expand=True, padx=24, pady=(0, 14))
 
-        columns = ("name", "status", "dir")
+        columns = ("name", "status", "usage", "dir")
         self.tree = ttk.Treeview(
             wrap, columns=columns, show="headings", selectmode="browse",
             style="Modern.Treeview",
         )
         self.tree.heading("name", text="ACCOUNT")
         self.tree.heading("status", text="STATUS")
+        self.tree.heading("usage", text="USAGE")
         self.tree.heading("dir", text="CONFIG DIRECTORY")
-        self.tree.column("name", width=160)
-        self.tree.column("status", width=140)
-        self.tree.column("dir", width=360)
+        self.tree.column("name", width=140)
+        self.tree.column("status", width=120)
+        self.tree.column("usage", width=140)
+        self.tree.column("dir", width=320)
         self.tree.pack(fill="both", expand=True, padx=1, pady=1)
         self.tree.tag_configure("online", foreground=GREEN)
         self.tree.tag_configure("offline", foreground=AMBER)
@@ -316,10 +318,18 @@ class ClaudepoolGUI(tk.Tk):
 
     def refresh(self):
         self.tree.delete(*self.tree.get_children())
-        for name, d, logged_in in core.list_profiles():
+        for name, d, logged_in, usage in core.list_profiles():
             status = "Logged in" if logged_in else "Not logged in"
             tag = "online" if logged_in else "offline"
-            self.tree.insert("", "end", iid=name, values=(name, status, d), tags=(tag,))
+            usage_str = ""
+            if usage:
+                bits = []
+                if usage.get("five_hour") is not None:
+                    bits.append(f"5h {usage['five_hour']}%")
+                if usage.get("seven_day") is not None:
+                    bits.append(f"7d {usage['seven_day']}%")
+                usage_str = " ".join(bits)
+            self.tree.insert("", "end", iid=name, values=(name, status, usage_str, d), tags=(tag,))
         self.set_status(f"{len(self.tree.get_children())} account(s) loaded")
 
     def selected_name(self):

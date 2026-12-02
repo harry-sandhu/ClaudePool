@@ -20,7 +20,9 @@ from pathlib import Path
 STORE_DIR = Path(os.environ.get("CLAUDEPOOL_HOME", Path.home() / ".config" / "claudepool"))
 STORE_FILE = STORE_DIR / "profiles.json"
 PROFILES_DIR = Path.home() / ".claudepool" / "profiles"
+SHARED_DIR = Path.home() / ".claudepool" / "shared"
 CRED_FILENAME = ".credentials.json"
+SHARE_ITEMS = ("CLAUDE.md", "skills", "plugins")
 
 
 class ClaudepoolError(Exception):
@@ -48,13 +50,28 @@ def has_credentials(config_dir) -> bool:
 
 
 def list_profiles():
-    """Returns [(name, dir, logged_in_bool), ...]."""
+    """Returns [(name, dir, logged_in_bool, usage_dict_or_None), ...].
+
+    usage_dict (when present) looks like {"five_hour": 42, "seven_day": 18}
+    (percentages), populated only if `claudepool track <name>` has been run
+    and Claude Code has invoked the statusline at least once.
+    """
     store = load_store()
     out = []
     for name, info in store["profiles"].items():
         d = info["dir"]
-        out.append((name, d, has_credentials(d)))
+        out.append((name, d, has_credentials(d), read_usage_cache(d)))
     return out
+
+
+def read_usage_cache(config_dir):
+    f = Path(config_dir) / "claudepool-usage.json"
+    if not f.is_file():
+        return None
+    try:
+        return json.loads(f.read_text())
+    except (json.JSONDecodeError, OSError):
+        return None
 
 
 def add_profile(name, explicit_dir=None, force=False):
@@ -94,7 +111,110 @@ def login_env(name):
     config_dir = get_profile_dir(name)
     env = os.environ.copy()
     env["CLAUDE_CONFIG_DIR"] = config_dir
+    if platform.system() == "Darwin":
+        # Keeps each profile's OAuth/Keychain entries separate too, matching
+        # Claude Code 2.1.144+'s config-dir-scoped Keychain support.
+        env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = config_dir
     return env
+
+
+def enable_sharing(name, items=None):
+    """Symlinks CLAUDE.md/skills/plugins (by default) from a shared directory
+    into this profile, so multiple accounts don't need duplicate setup.
+
+    The first profile to share an item "donates" its existing copy to
+    become the canonical shared one; later profiles' own copies are moved
+    aside as `<item>.pre-share-backup` rather than deleted.
+    """
+    items = list(items) if items else list(SHARE_ITEMS)
+    profile_dir = Path(get_profile_dir(name))
+    SHARED_DIR.mkdir(parents=True, exist_ok=True)
+
+    shared = []
+    for item in items:
+        target = SHARED_DIR / item
+        source = profile_dir / item
+
+        if source.is_symlink():
+            shared.append(item)
+            continue
+
+        if source.exists():
+            if not target.exists():
+                shutil.move(str(source), str(target))
+            else:
+                backup = profile_dir / (item + ".pre-share-backup")
+                if backup.exists():
+                    if backup.is_dir():
+                        shutil.rmtree(backup)
+                    else:
+                        backup.unlink()
+                shutil.move(str(source), str(backup))
+
+        if not target.exists():
+            if target.suffix:
+                target.touch()
+            else:
+                target.mkdir(parents=True, exist_ok=True)
+
+        source.symlink_to(target, target_is_directory=target.is_dir())
+        shared.append(item)
+
+    return {"shared_dir": SHARED_DIR, "items": shared}
+
+
+STATUSLINE_SCRIPT_NAME = "claudepool-statusline"
+
+
+def _find_statusline_script():
+    found = shutil.which(STATUSLINE_SCRIPT_NAME)
+    if found:
+        return found
+    local = Path.home() / ".local" / "share" / "claudepool" / "bin" / STATUSLINE_SCRIPT_NAME
+    if local.is_file():
+        return str(local)
+    repo_copy = Path(__file__).resolve().parent.parent / "bin" / STATUSLINE_SCRIPT_NAME
+    if repo_copy.is_file():
+        return str(repo_copy)
+    raise ClaudepoolError(
+        f"Could not find {STATUSLINE_SCRIPT_NAME} on PATH or in the usual install locations. "
+        "Reinstall claudepool (./install.sh) first."
+    )
+
+
+def enable_usage_tracking(name):
+    """Points a profile's own settings.json at claudepool-statusline, so
+    Claude Code's rate-limit usage gets cached for claudepool to read.
+    Only Pro/Max/Ultra accounts get rate_limits data from Claude Code;
+    on other accounts the statusline still runs but usage stays empty.
+    """
+    profile_dir = Path(get_profile_dir(name))
+    script = _find_statusline_script()
+    settings_file = profile_dir / "settings.json"
+
+    data = {}
+    if settings_file.is_file():
+        raw = settings_file.read_text().strip()
+        if raw:
+            try:
+                data = json.loads(raw)
+            except json.JSONDecodeError:
+                raise ClaudepoolError(
+                    f"{settings_file} is not valid JSON; fix or remove it "
+                    "before enabling usage tracking."
+                )
+
+    existing = data.get("statusLine")
+    if existing and existing.get("command") and STATUSLINE_SCRIPT_NAME not in existing["command"]:
+        raise ClaudepoolError(
+            f"Profile '{name}' already has a custom statusLine command "
+            f"({existing['command']!r}); not overwriting it. Remove it from "
+            f"{settings_file} first if you want claudepool to manage it."
+        )
+
+    data["statusLine"] = {"type": "command", "command": script}
+    settings_file.write_text(json.dumps(data, indent=2) + "\n")
+    return script
 
 
 # ---- VS Code settings.json patching ---------------------------------------
@@ -134,13 +254,26 @@ def resolve_settings_path(explicit=None):
     )
 
 
-NAME_FIRST = re.compile(
-    r'("name"\s*:\s*"CLAUDE_CONFIG_DIR"\s*,\s*"value"\s*:\s*")[^"]*(")'
-)
-VALUE_FIRST = re.compile(
-    r'("value"\s*:\s*")[^"]*("\s*,\s*"name"\s*:\s*"CLAUDE_CONFIG_DIR")'
-)
 ENV_ARRAY = re.compile(r'"claudeCode\.environmentVariables"\s*:\s*\[')
+
+
+def _var_patterns(var_name: str):
+    name_first = re.compile(rf'("name"\s*:\s*"{var_name}"\s*,\s*"value"\s*:\s*")[^"]*(")')
+    value_first = re.compile(rf'("value"\s*:\s*")[^"]*("\s*,\s*"name"\s*:\s*"{var_name}")')
+    return name_first, value_first
+
+
+def managed_vars(config_dir: str):
+    """The env vars claudepool manages in VS Code's settings for a profile."""
+    v = {"CLAUDE_CONFIG_DIR": config_dir}
+    if platform.system() == "Darwin":
+        # Keeps each profile's Keychain entries separate too (Claude Code 2.1.144+).
+        v["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = config_dir
+    return v
+
+
+# Kept for backwards compatibility / external callers.
+NAME_FIRST, VALUE_FIRST = _var_patterns("CLAUDE_CONFIG_DIR")
 
 
 def rotate_backups(settings_path: Path, keep: int):
@@ -151,22 +284,23 @@ def rotate_backups(settings_path: Path, keep: int):
         old.unlink()
 
 
-def patch_settings(text: str, config_dir: str):
-    """Returns (new_text, mode) where mode describes what was done."""
-    matches = list(NAME_FIRST.finditer(text)) + list(VALUE_FIRST.finditer(text))
+def patch_settings_var(text: str, var_name: str, value: str):
+    """Returns (new_text, mode) for one managed variable."""
+    name_first, value_first = _var_patterns(var_name)
+    matches = list(name_first.finditer(text)) + list(value_first.finditer(text))
     if len(matches) > 1:
         raise ClaudepoolError(
-            "Found more than one CLAUDE_CONFIG_DIR entry in settings.json; "
+            f"Found more than one {var_name} entry in settings.json; "
             "resolve the duplicate by hand before switching."
         )
     if len(matches) == 1:
         m = matches[0]
-        new_text = text[: m.start()] + m.group(1) + config_dir + m.group(2) + text[m.end():]
+        new_text = text[: m.start()] + m.group(1) + value + m.group(2) + text[m.end():]
         return new_text, "updated existing entry"
 
     m = ENV_ARRAY.search(text)
     if m:
-        insert = f'{{"name": "CLAUDE_CONFIG_DIR", "value": "{config_dir}"}}, '
+        insert = f'{{"name": "{var_name}", "value": "{value}"}}, '
         new_text = text[: m.end()] + insert + text[m.end():]
         return new_text, "added entry to existing claudeCode.environmentVariables array"
 
@@ -175,10 +309,15 @@ def patch_settings(text: str, config_dir: str):
         raise ClaudepoolError("settings.json does not look like a JSON object; refusing to edit.")
     insert = (
         f'\n  "claudeCode.environmentVariables": '
-        f'[{{"name": "CLAUDE_CONFIG_DIR", "value": "{config_dir}"}}],'
+        f'[{{"name": "{var_name}", "value": "{value}"}}],'
     )
     new_text = text[: brace + 1] + insert + text[brace + 1:]
     return new_text, "created claudeCode.environmentVariables setting"
+
+
+def patch_settings(text: str, config_dir: str):
+    """Back-compat single-variable entry point (CLAUDE_CONFIG_DIR only)."""
+    return patch_settings_var(text, "CLAUDE_CONFIG_DIR", config_dir)
 
 
 def use_profile(name, settings=None, keep=5, force=False):
@@ -193,18 +332,21 @@ def use_profile(name, settings=None, keep=5, force=False):
 
     settings_path = resolve_settings_path(settings)
     text = settings_path.read_text()
-    new_text, mode = patch_settings(text, config_dir)
+    modes = []
+    for var_name, value in managed_vars(config_dir).items():
+        text, mode = patch_settings_var(text, var_name, value)
+        modes.append(f"{var_name}: {mode}")
 
     backup = settings_path.with_name(
         settings_path.name + ".bak-" + time.strftime("%Y%m%d-%H%M%S")
     )
     shutil.copy2(settings_path, backup)
-    settings_path.write_text(new_text)
+    settings_path.write_text(text)
     rotate_backups(settings_path, keep)
 
     return {
         "settings_path": settings_path,
-        "mode": mode,
+        "mode": "; ".join(modes),
         "backup": backup,
         "keep": keep,
         "config_dir": config_dir,

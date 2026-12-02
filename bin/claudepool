@@ -37,9 +37,37 @@ def cmd_list(args):
     if not profiles:
         print("No profiles yet. Add one with: claudepool add <name>")
         return
-    for name, d, logged_in in profiles:
+    for name, d, logged_in, usage in profiles:
         flag = "logged in" if logged_in else "NOT logged in"
-        print(f"{name}\t{d}\t[{flag}]")
+        usage_str = ""
+        if usage:
+            bits = []
+            if usage.get("five_hour") is not None:
+                bits.append(f"5h {usage['five_hour']}%")
+            if usage.get("seven_day") is not None:
+                bits.append(f"7d {usage['seven_day']}%")
+            if bits:
+                usage_str = " " + " ".join(bits)
+        print(f"{name}\t{d}\t[{flag}]{usage_str}")
+
+
+def cmd_share(args):
+    try:
+        result = core.enable_sharing(args.name, args.items)
+    except core.ClaudepoolError as e:
+        sys.exit(str(e))
+    print(f"Sharing for '{args.name}': {', '.join(result['items'])}")
+    print(f"Shared directory: {result['shared_dir']}")
+
+
+def cmd_track(args):
+    try:
+        script = core.enable_usage_tracking(args.name)
+    except core.ClaudepoolError as e:
+        sys.exit(str(e))
+    print(f"Profile '{args.name}' now runs {script} as its statusLine.")
+    print("Usage will show up in 'claudepool list' once Claude Code has run "
+          "in that profile at least once (Pro/Max/Ultra accounts only).")
 
 
 def cmd_login(args):
@@ -143,6 +171,21 @@ def build_parser():
     f.add_argument("--settings", help="path to VS Code settings.json (auto-detected otherwise)")
     f.add_argument("--keep", type=int, default=5, help="number of settings.json backups to keep")
     f.set_defaults(func=cmd_failover)
+
+    sh = sub.add_parser(
+        "share",
+        help="symlink CLAUDE.md/skills/plugins from a shared dir into a profile",
+    )
+    sh.add_argument("name")
+    sh.add_argument("--items", nargs="+", help="override the default item list")
+    sh.set_defaults(func=cmd_share)
+
+    tr = sub.add_parser(
+        "track",
+        help="set a profile's statusLine to claudepool-statusline for usage visibility",
+    )
+    tr.add_argument("name")
+    tr.set_defaults(func=cmd_track)
 
     sub.add_parser("gui", help="launch the graphical account manager").set_defaults(func=cmd_gui)
 

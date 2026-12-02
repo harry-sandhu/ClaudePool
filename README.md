@@ -79,6 +79,44 @@ After `claudepool use`, reload VS Code ("Developer: Reload Window") for
 the change to take effect. Pass `--reload` to attempt this automatically
 (best-effort; see Limitations).
 
+## Sharing config across profiles
+
+Profiles are fully isolated by default, which means setting each one up
+from scratch. To share `CLAUDE.md`, `skills/`, and `plugins/` across
+accounts instead of duplicating them:
+
+```bash
+claudepool share work
+claudepool share personal
+```
+
+The first profile you share *donates* its existing copy to become the
+canonical one, under `~/.claudepool/shared/`; every profile you share
+after that gets its own copy moved aside as `<item>.pre-share-backup`
+(never deleted) and replaced with a symlink to the shared copy. Credentials
+(`.credentials.json`) are never shared — only the three items above, and
+only the ones you ask for (`--items CLAUDE.md` to share just that one).
+
+## Usage/quota visibility
+
+Claude Code's *statusline* feature (different from the chat) receives
+live `rate_limits.five_hour` / `seven_day` usage percentages for
+Pro/Max/Ultra accounts. Point a profile's statusline at claudepool's
+collector to surface that in `claudepool list` and the GUI:
+
+```bash
+claudepool track work
+```
+
+This sets `work`'s own `settings.json` (not VS Code's) to run
+`claudepool-statusline`, which both prints a normal status line and
+caches the usage percentages to `claudepool-usage.json` inside that
+profile's directory. `claudepool list` then shows e.g. `5h 42% 7d 18%`
+next to that account. It refuses to overwrite a statusline you've
+already customized for that profile. Usage only appears after Claude
+Code has actually run in that profile at least once, and only for
+Pro/Max/Ultra accounts.
+
 ## Auto-failover on rate limit
 
 Claude Code fires a `StopFailure` hook (matcher `rate_limit`) whenever a
@@ -131,6 +169,10 @@ breaks that isolation and isn't something this tool does.
 5. **Credential check.** `use` refuses to switch to a profile that has no
    `.credentials.json` yet (i.e. you haven't logged in), unless you pass
    `--force`. `list` flags logged-in vs. not.
+6. **macOS Keychain isolation.** On macOS, `use`/`failover`/`login` also set
+   `CLAUDE_SECURESTORAGE_CONFIG_DIR` alongside `CLAUDE_CONFIG_DIR`, so each
+   profile's Keychain entries stay separate too (Claude Code 2.1.144+).
+   No effect on Linux/Windows.
 
 ## Limitations
 
