@@ -1,0 +1,90 @@
+# ClaudePool
+
+Switch the **VS Code Claude Code extension** between multiple Claude accounts,
+so you can move to a fresh account when one hits its usage limit.
+
+It works by managing named "profiles" (each just a `CLAUDE_CONFIG_DIR`
+directory) and pointing VS Code's `claudeCode.environmentVariables` setting
+at the active one.
+
+This repo doesn't come with any accounts pre-wired in, and it never touches
+an existing `~/.claude*` directory unless you explicitly register it as a
+profile. Each person installs it and logs into their own account(s).
+
+## Prior art
+
+Several community tools already do something similar via the
+(undocumented) `CLAUDE_CONFIG_DIR` environment variable: `claude-switch`,
+`ccswap`, `claude-account-switch`, `mcc`, `ccprofile`, `claudewho`, and
+others. This one is intentionally small and dependency-free (plain
+Python 3, no third-party packages).
+
+## Install
+
+```bash
+git clone <this repo> claudepool && cd claudepool
+./install.sh
+```
+
+This copies `bin/claudepool` to `~/.local/bin/claudepool`. Make sure
+`~/.local/bin` is on your `PATH`.
+
+## Usage
+
+```bash
+# Register a new profile. Without --dir, a fresh config dir is created
+# under ~/.claudepool/profiles/<name>.
+claudepool add work
+claudepool add personal
+
+# Or register an *existing* Claude config dir you already use:
+claudepool add legacy --dir ~/.claude
+
+# Log in to a profile (launches `claude` with CLAUDE_CONFIG_DIR set;
+# log in inside the session, e.g. with /login, then exit).
+claudepool login work
+
+# See what you have.
+claudepool list
+
+# Point VS Code's Claude Code extension at a profile.
+claudepool use work
+
+# Check what's currently active.
+claudepool status
+```
+
+After `claudepool use`, reload VS Code ("Developer: Reload Window") for
+the change to take effect. Pass `--reload` to attempt this automatically
+(best-effort; see Limitations).
+
+## What it fixes vs. a naive version
+
+1. **Position-independent settings patch.** Finds the `CLAUDE_CONFIG_DIR`
+   entry anywhere in the `claudeCode.environmentVariables` array (not just
+   as the first element), in either key order, and creates the setting
+   from scratch if it's missing entirely.
+2. **Optional auto-reload.** `--reload` makes a best-effort attempt
+   (`xdotool`/`wmctrl` on Linux, AppleScript on macOS) to trigger
+   "Developer: Reload Window" for you. Default behavior is unchanged:
+   print the manual instruction, since GUI automation is inherently
+   fragile and not available everywhere (and does nothing on Windows).
+3. **Backup rotation.** Each `use` still backs up `settings.json` first,
+   but only the last `--keep` (default 5) backups are retained.
+4. **Cross-platform settings path.** Auto-detects
+   `settings.json` for VS Code and VS Code Insiders on Linux, macOS, and
+   Windows; override with `--settings /path/to/settings.json`.
+5. **Credential check.** `use` refuses to switch to a profile that has no
+   `.credentials.json` yet (i.e. you haven't logged in), unless you pass
+   `--force`. `list` flags logged-in vs. not.
+
+## Limitations
+
+- Still requires a VS Code window reload after switching, unless you use
+  `--reload` (best-effort, and does nothing on Windows).
+- Only manages the VS Code extension's setting; it doesn't change which
+  account a terminal `claude` session uses (use
+  `CLAUDE_CONFIG_DIR=<dir> claude` directly, or `claudepool login <name>`,
+  for that).
+- `CLAUDE_CONFIG_DIR` is not an officially documented Anthropic setting;
+  behavior could change in a future Claude Code release.

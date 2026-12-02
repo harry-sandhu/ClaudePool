@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+"""claudepool: switch the VS Code Claude Code extension between multiple
+Claude accounts by pointing CLAUDE_CONFIG_DIR at different profile directories.
+
+Nothing here touches an existing Claude config directory unless you
+explicitly register it as a profile with `claudepool add`.
+"""
+import argparse
+import json
+import os
+import platform
+import re
+import shutil
+import sys
+import time
+from pathlib import Path
+
+STORE_DIR = Path(os.environ.get("CLAUDEPOOL_HOME", Path.home() / ".config" / "claudepool"))
+STORE_FILE = STORE_DIR / "profiles.json"
+PROFILES_DIR = Path.home() / ".claudepool" / "profiles"
+CRED_FILENAME = ".credentials.json"
+
+
+def load_store():
+    if not STORE_FILE.is_file():
+        return {"profiles": {}}
+    return json.loads(STORE_FILE.read_text())
+
+
+def save_store(store):
+    STORE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = STORE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(store, indent=2) + "\n")
+    tmp.replace(STORE_FILE)
+
+
+def cmd_add(args):
+    store = load_store()
+    if args.name in store["profiles"] and not args.force:
+        sys.exit(f"Profile '{args.name}' already exists. Use --force to overwrite.")
+
+    if args.dir:
+        config_dir = Path(args.dir).expanduser().resolve()
+    else:
+        config_dir = PROFILES_DIR / args.name
+
+    config_dir.mkdir(parents=True, exist_ok=True)
+    store["profiles"][args.name] = {"dir": str(config_dir)}
+    save_store(store)
+    print(f"Profile '{args.name}' -> {config_dir}")
+    if not has_credentials(config_dir):
+        print(f"Not logged in yet. Run: claudepool login {args.name}")
+
+
+def cmd_remove(args):
+    store = load_store()
+    if args.name not in store["profiles"]:
+        sys.exit(f"No such profile: {args.name}")
+    del store["profiles"][args.name]
+    save_store(store)
+    print(f"Removed profile '{args.name}' (its config directory was left on disk).")
+
+
+def cmd_list(args):
+    store = load_store()
+    if not store["profiles"]:
+        print("No profiles yet. Add one with: claudepool add <name>")
+        return
+    for name, info in store["profiles"].items():
+        d = Path(info["dir"])
+        flag = "logged in" if has_credentials(d) else "NOT logged in"
+        print(f"{name}\t{d}\t[{flag}]")
+
+
+def has_credentials(config_dir: Path) -> bool:
+    f = config_dir / CRED_FILENAME
+    return f.is_file() and f.stat().st_size > 0
+
+
+def cmd_login(args):
+    store = load_store()
+    info = store["profiles"].get(args.name)
+    if not info:
+        sys.exit(f"No such profile: {args.name}. Add it first with: claudepool add {args.name}")
+    config_dir = info["dir"]
+    print(f"Launching claude with CLAUDE_CONFIG_DIR={config_dir}")
+    print("Log in (e.g. with /login), then exit the session.")
+    env = os.environ.copy()
+    env["CLAUDE_CONFIG_DIR"] = config_dir
+    try:
+        os.execvpe("claude", ["claude"], env)
+    except FileNotFoundError:
+        sys.exit("Could not find 'claude' on PATH.")
+
+
+# ---- VS Code settings.json patching -------------------------------------
+
+def default_settings_candidates():
+    system = platform.system()
+    home = Path.home()
+    candidates = []
+    if system == "Darwin":
+        base = home / "Library" / "Application Support"
+        for name in ("Code", "Code - Insiders"):
+            candidates.append(base / name / "User" / "settings.json")
+    elif system == "Windows":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            for name in ("Code", "Code - Insiders"):
+                candidates.append(Path(appdata) / name / "User" / "settings.json")
+    else:
+        base = home / ".config"
+        for name in ("Code", "Code - Insiders"):
+            candidates.append(base / name / "User" / "settings.json")
+    return candidates
+
+
+def resolve_settings_path(explicit):
+    if explicit:
+        p = Path(explicit).expanduser()
+        if not p.is_file():
+            sys.exit(f"Settings file not found: {p}")
+        return p
+    for p in default_settings_candidates():
+        if p.is_file():
+            return p
+    sys.exit(
+        "Could not find a VS Code settings.json automatically. "
+        "Pass --settings /path/to/settings.json"
+    )
+
+
+NAME_FIRST = re.compile(
+    r'("name"\s*:\s*"CLAUDE_CONFIG_DIR"\s*,\s*"value"\s*:\s*")[^"]*(")'
+)
+VALUE_FIRST = re.compile(
+    r'("value"\s*:\s*")[^"]*("\s*,\s*"name"\s*:\s*"CLAUDE_CONFIG_DIR")'
+)
+ENV_ARRAY = re.compile(r'"claudeCode\.environmentVariables"\s*:\s*\[')
+
+
+def rotate_backups(settings_path: Path, keep: int):
+    pattern = settings_path.name + ".bak-*"
+    backups = sorted(settings_path.parent.glob(pattern))
+    excess = len(backups) - keep
+    for old in backups[:max(excess, 0)]:
+        old.unlink()
+
+
+def patch_settings(text: str, config_dir: str):
+    """Returns (new_text, mode) where mode describes what was done."""
+    matches = list(NAME_FIRST.finditer(text)) + list(VALUE_FIRST.finditer(text))
+    if len(matches) > 1:
+        sys.exit(
+            "Found more than one CLAUDE_CONFIG_DIR entry in settings.json; "
+            "resolve the duplicate by hand before switching."
+        )
+    if len(matches) == 1:
+        m = matches[0]
+        new_text = text[: m.start()] + m.group(1) + config_dir + m.group(2) + text[m.end():]
+        return new_text, "updated existing entry"
+
+    m = ENV_ARRAY.search(text)
+    if m:
+        insert = f'{{"name": "CLAUDE_CONFIG_DIR", "value": "{config_dir}"}}, '
+        new_text = text[: m.end()] + insert + text[m.end():]
+        return new_text, "added entry to existing claudeCode.environmentVariables array"
+
+    brace = text.find("{")
+    if brace == -1:
+        sys.exit("settings.json does not look like a JSON object; refusing to edit.")
+    insert = (
+        f'\n  "claudeCode.environmentVariables": '
+        f'[{{"name": "CLAUDE_CONFIG_DIR", "value": "{config_dir}"}}],'
+    )
+    new_text = text[: brace + 1] + insert + text[brace + 1:]
+    return new_text, "created claudeCode.environmentVariables setting"
+
+
+def cmd_use(args):
+    store = load_store()
+    info = store["profiles"].get(args.name)
+    if not info:
+        sys.exit(f"No such profile: {args.name}. Add it first with: claudepool add {args.name}")
+    config_dir = info["dir"]
+
+    if not has_credentials(Path(config_dir)) and not args.force:
+        sys.exit(
+            f"Profile '{args.name}' has no {CRED_FILENAME} yet (not logged in).\n"
+            f"Run: claudepool login {args.name}\n"
+            f"Or pass --force to switch anyway."
+        )
+
+    settings_path = resolve_settings_path(args.settings)
+    text = settings_path.read_text()
+    new_text, mode = patch_settings(text, config_dir)
+
+    backup = settings_path.with_name(
+        settings_path.name + ".bak-" + time.strftime("%Y%m%d-%H%M%S")
+    )
+    shutil.copy2(settings_path, backup)
+    settings_path.write_text(new_text)
+    rotate_backups(settings_path, args.keep)
+
+    print(f"{settings_path}: {mode}.")
+    print(f"Backup saved: {backup} (keeping last {args.keep})")
+    print(f"Active profile is now '{args.name}' ({config_dir}).")
+
+    if args.reload:
+        if not try_auto_reload():
+            print("Could not reload automatically; reload VS Code manually "
+                  "(Developer: Reload Window).")
+    else:
+        print("Now run 'Developer: Reload Window' in VS Code for it to take effect.")
+
+
+def try_auto_reload() -> bool:
+    system = platform.system()
+    if system == "Darwin":
+        script = (
+            'tell application "Visual Studio Code" to activate\n'
+            'tell application "System Events"\n'
+            '  keystroke "p" using {command down, shift down}\n'
+            '  delay 0.3\n'
+            '  keystroke "Developer: Reload Window"\n'
+            '  delay 0.3\n'
+            '  key code 36\n'
+            'end tell'
+        )
+        return os.system(f"osascript -e '{script}' >/dev/null 2>&1") == 0
+    if system == "Linux":
+        if shutil.which("xdotool") and shutil.which("wmctrl"):
+            find = os.popen(
+                "wmctrl -l | grep -i 'visual studio code' | head -1 | awk '{print $1}'"
+            ).read().strip()
+            if not find:
+                return False
+            cmds = [
+                f"wmctrl -i -a {find}",
+                "sleep 0.3",
+                "xdotool key --clearmodifiers ctrl+shift+p",
+                "sleep 0.3",
+                "xdotool type --clearmodifiers 'Developer: Reload Window'",
+                "sleep 0.3",
+                "xdotool key --clearmodifiers Return",
+            ]
+            return os.system(" && ".join(cmds)) == 0
+        return False
+    return False
+
+
+def cmd_status(args):
+    settings_path = resolve_settings_path(args.settings)
+    text = settings_path.read_text()
+    matches = list(NAME_FIRST.finditer(text)) + list(VALUE_FIRST.finditer(text))
+    print(f"Settings file: {settings_path}")
+    if not matches:
+        print("CLAUDE_CONFIG_DIR is not configured yet.")
+        return
+    m = matches[0]
+    full = m.group(0)
+    value_match = re.search(r'"value"\s*:\s*"([^"]*)"', full)
+    current_dir = value_match.group(1) if value_match else "(unknown)"
+    print(f"CLAUDE_CONFIG_DIR = {current_dir}")
+
+    store = load_store()
+    match_name = None
+    for name, info in store["profiles"].items():
+        if str(Path(info["dir"])) == current_dir:
+            match_name = name
+            break
+    print(f"Active profile: {match_name or '(not registered with claudepool)'}")
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="claudepool", description=__doc__)
+    sub = p.add_subparsers(dest="command", required=True)
+
+    a = sub.add_parser("add", help="register a new account profile")
+    a.add_argument("name")
+    a.add_argument("--dir", help="existing CLAUDE_CONFIG_DIR to use for this profile")
+    a.add_argument("--force", action="store_true")
+    a.set_defaults(func=cmd_add)
+
+    r = sub.add_parser("remove", help="forget a profile (leaves its files on disk)")
+    r.add_argument("name")
+    r.set_defaults(func=cmd_remove)
+
+    l = sub.add_parser("list", help="list registered profiles")
+    l.set_defaults(func=cmd_list)
+
+    lo = sub.add_parser("login", help="launch claude with a profile's config dir to log in")
+    lo.add_argument("name")
+    lo.set_defaults(func=cmd_login)
+
+    u = sub.add_parser("use", help="point VS Code's Claude Code extension at a profile")
+    u.add_argument("name")
+    u.add_argument("--settings", help="path to VS Code settings.json (auto-detected otherwise)")
+    u.add_argument("--keep", type=int, default=5, help="number of settings.json backups to keep")
+    u.add_argument("--reload", action="store_true", help="best-effort auto reload of VS Code")
+    u.add_argument("--force", action="store_true", help="switch even if not logged in yet")
+    u.set_defaults(func=cmd_use)
+
+    s = sub.add_parser("status", help="show which profile VS Code is currently using")
+    s.add_argument("--settings", help="path to VS Code settings.json (auto-detected otherwise)")
+    s.set_defaults(func=cmd_status)
+
+    return p
+
+
+def main():
+    parser = build_parser()
+    args = parser.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()
